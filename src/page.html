@@ -1,0 +1,107 @@
+<title>Moonfang Dojo</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<style>
+:root { --ink:#0b0914; --gold:#ffd23f; --red:#ff3b57; --panel:rgba(15,11,32,.86); --line:rgba(190,170,255,.28); }
+* { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+html, body { width:100%; height:100%; overflow:hidden; background:#07050f; color:#f4f2ff; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; user-select:none; -webkit-user-select:none; touch-action:none; overscroll-behavior:none; }
+#wrap { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+#box { position:relative; flex:none; overflow:hidden; }
+#game { position:absolute; inset:0; width:100%; height:100%; display:block; }
+#ui { position:absolute; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+#ui.screen-fight { pointer-events:none; }
+#ui.screen-title, #ui.screen-ladder { background:linear-gradient(rgba(7,5,18,.45),rgba(7,5,18,.82)); }
+#ui.screen-select, #ui.screen-setup, #ui.screen-help { background:rgba(9,7,22,.9); }
+#ui.screen-pause, #ui.screen-result { background:rgba(7,5,18,.66); }
+h2, h4, .logo, button, .rung b { font-family:Impact,"Arial Narrow Bold","Helvetica Neue","Arial Black",sans-serif; font-style:italic; letter-spacing:1px; }
+h2 { font-size:52px; line-height:1.1; margin-bottom:18px; text-shadow:0 4px 0 var(--ink); }
+h2.win { font-size:96px; color:var(--gold); }
+h2.lose { font-size:96px; color:var(--red); }
+h4 { font-size:20px; color:#b9b4e6; margin:14px 0 8px; }
+button { cursor:pointer; color:#f4f2ff; background:var(--panel); border:2px solid var(--line); border-radius:10px; font-size:22px; padding:11px 26px; outline:none; transition:transform .08s, border-color .08s, background .08s; }
+button:hover, button:focus-visible, button:focus { border-color:var(--gold); background:#2a1f55; transform:translateY(-2px); }
+button.primary { background:linear-gradient(#ff5b4d,#c4213f); border-color:#ffb199; }
+button.primary:focus, button.primary:hover { border-color:#fff; }
+button:disabled { opacity:.45; cursor:default; transform:none; }
+button small { display:block; font-family:system-ui,-apple-system,sans-serif; font-style:normal; letter-spacing:0; font-size:13px; color:#c9c5ee; margin-top:2px; }
+.row { display:flex; gap:14px; justify-content:center; align-items:stretch; margin-top:8px; }
+.row.gap { margin-top:34px; }
+.menu { display:flex; flex-direction:column; gap:10px; width:440px; }
+.menu .big { font-size:30px; padding:9px 20px; }
+.logo { line-height:.9; transform:rotate(-3deg); margin-bottom:8px; }
+.logo span { display:block; font-size:128px; color:#fff; text-shadow:0 0 30px #7d4dff, 0 7px 0 #2a135e; }
+.logo em { display:block; font-size:74px; color:var(--gold); text-shadow:0 5px 0 #8a2a10; margin-left:200px; }
+.tag { font-size:18px; color:#d9d6f7; margin-bottom:18px; }
+.foot { font-size:14px; color:#a9a5cf; margin-top:14px; }
+#preview { position:absolute; left:10px; top:82px; width:420px; height:500px; pointer-events:none; }
+.screen-select h2 { position:absolute; top:18px; left:0; right:0; font-size:46px; }
+.grid { position:absolute; left:440px; top:92px; width:800px; display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+.card { padding:8px 6px 6px; font-size:22px; }
+.card .ph { display:block; width:128px; height:128px; margin:0 auto 4px; border-radius:8px; overflow:hidden; }
+.card .ph canvas { width:100%; height:100%; display:block; }
+.card .q { font-size:84px; line-height:128px; background:#241a4a; }
+.card.sel { border-color:var(--gold); box-shadow:0 0 0 3px var(--gold), 0 0 26px rgba(255,210,63,.55); }
+.info { position:absolute; left:450px; top:452px; width:790px; text-align:left; }
+.info h3 { font-family:Impact,"Arial Black",sans-serif; font-style:italic; font-size:34px; }
+.info h3 small { font-family:system-ui,sans-serif; font-size:16px; font-style:normal; color:#c9c5ee; margin-left:8px; }
+.info p { font-size:17px; margin-top:4px; color:#e4e2fb; }
+.info .moves b { display:inline-block; background:#2a1f55; border:1px solid var(--line); border-radius:5px; padding:0 7px; margin-right:3px; }
+.stats { display:flex; align-items:center; gap:5px; margin:9px 0 5px; font-size:15px; color:#b9b4e6; }
+.stats span { margin:0 4px 0 14px; }
+.stats span:first-child { margin-left:0; }
+.stats i { width:22px; height:11px; background:#2d2752; transform:skewX(-20deg); }
+.stats i.on { background:var(--gold); }
+.screen-select .row { position:absolute; bottom:24px; right:40px; }
+.opt { min-width:190px; font-size:20px; }
+.opt small { max-width:200px; }
+.opt.sel { background:linear-gradient(#5a3fc0,#352277); border-color:var(--gold); box-shadow:0 0 18px rgba(255,210,63,.4); }
+table { border-collapse:collapse; font-size:17px; background:var(--panel); }
+td, th { border:1px solid var(--line); padding:6px 22px; text-align:left; }
+th { color:var(--gold); }
+.tips { list-style:none; margin:14px 0 8px; font-size:16px; line-height:1.7; color:#e4e2fb; }
+.ladder { display:flex; gap:16px; margin:8px 0 20px; }
+.rung { width:160px; padding:10px; border-radius:12px; background:var(--panel); border:2px solid var(--line); }
+.rung .ph canvas { width:128px; height:128px; display:block; margin:0 auto; border-radius:8px; }
+.rung b { display:block; font-size:24px; margin-top:6px; }
+.rung small { color:#b9b4e6; font-size:13px; }
+.rung.done { opacity:.4; filter:grayscale(1); }
+.rung.next { border-color:var(--gold); transform:scale(1.1); box-shadow:0 0 30px rgba(255,210,63,.5); }
+.vs { font-size:22px; margin-bottom:18px; }
+.screen-result p { font-size:24px; margin-bottom:24px; }
+.hint { position:absolute; bottom:56px; left:50%; transform:translateX(-50%); white-space:nowrap; background:var(--panel); border:1px solid var(--line); border-radius:20px; padding:8px 20px; font-size:17px; animation:fade 9s forwards; }
+@keyframes fade { 0%,80% { opacity:1; } 100% { opacity:0; } }
+#bar { position:absolute; left:50%; bottom:6px; transform:translateX(-50%); gap:8px; display:none; z-index:3; }
+#bar button { font-size:13px; padding:5px 12px; opacity:.75; }
+#touch { position:fixed; inset:0; pointer-events:none; display:none; z-index:4; }
+#stick { position:absolute; pointer-events:auto; left:max(14px, env(safe-area-inset-left)); bottom:max(22px, env(safe-area-inset-bottom)); width:min(34vh,150px); height:min(34vh,150px); border-radius:50%; background:rgba(255,255,255,.1); border:2px solid rgba(255,255,255,.35); touch-action:none; }
+#knob { position:absolute; left:50%; top:50%; width:44%; height:44%; border-radius:50%; background:rgba(255,255,255,.5); transform:translate(-50%,-50%); pointer-events:none; }
+.pad { position:absolute; right:max(10px, env(safe-area-inset-right)); bottom:max(14px, env(safe-area-inset-bottom)); display:grid; grid-template-columns:repeat(3, min(16vh,66px)); grid-auto-rows:min(16vh,66px); gap:8px; }
+.tbtn { pointer-events:auto; touch-action:none; border-radius:50%; font-size:min(2.9vh,12px); padding:0; background:rgba(30,20,70,.55); border:2px solid rgba(255,255,255,.4); }
+.tbtn.on { background:rgba(255,210,63,.75); color:var(--ink); }
+.tbtn:hover, .tbtn:focus { transform:none; }
+.tbtn.ready { background:rgba(255,91,77,.85); border-color:#fff; box-shadow:0 0 18px #ffd23f; }
+#rotate { position:fixed; inset:0; display:none; z-index:9; background:#0b0914; align-items:center; justify-content:center; text-align:center; font-size:22px; padding:30px; flex-direction:column; gap:14px; }
+#rotate b { font-size:56px; display:block; }
+</style>
+<div id="wrap">
+  <div id="box">
+    <canvas id="game"></canvas>
+    <div id="ui"></div>
+    <div id="bar"><button id="b-pause" tabindex="-1">II PAUSE</button><button id="b-mute" tabindex="-1">SOUND ON</button></div>
+  </div>
+</div>
+<div id="touch">
+  <div id="stick"><div id="knob"></div></div>
+  <div class="pad">
+    <button class="tbtn" data-k="su" tabindex="-1">SUPER</button><button class="tbtn" data-k="hp" tabindex="-1">H.PUNCH</button><button class="tbtn" data-k="hk" tabindex="-1">H.KICK</button>
+    <button class="tbtn" data-k="sp" tabindex="-1">SPECIAL</button><button class="tbtn" data-k="lp" tabindex="-1">PUNCH</button><button class="tbtn" data-k="lk" tabindex="-1">KICK</button>
+    <span></span><button class="tbtn" data-k="block" tabindex="-1">BLOCK</button><span></span>
+  </div>
+</div>
+<div id="rotate"><b>&#8635;</b>Turn your phone sideways to fight.</div>
+<script>
+(function () {
+'use strict';
+/*__CODE__*/
+})();
+</script>
