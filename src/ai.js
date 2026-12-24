@@ -34,6 +34,10 @@ MF.createAI = function (levelId, seed) {
     for (let i = 0; i < (frames || 2); i++) queue.push(keys);
   }
 
+  function dash(key) {
+    queue = [{}, { [key]: true }, {}, { [key]: true }, { [key]: true }];
+  }
+
   function choose(me, op, dist) {
     const fwd = me.facing === 1 ? 'right' : 'left';
     const back = me.facing === 1 ? 'left' : 'right';
@@ -49,6 +53,7 @@ MF.createAI = function (levelId, seed) {
       if (ranged && r < L.special + 0.18) { press({ sp: true }); return { kind: 'wait', t: dur + 16 }; }
       if (me.def.sp2.type === 'quake' && r < L.special) { press({ down: true, sp: true }, 3); return { kind: 'wait', t: dur + 20 }; }
       if (me.def.sp2.type === 'leap' && r < L.special) { press({ down: true, sp: true }, 3); return { kind: 'wait', t: dur + 30 }; }
+      if (r < 0.14 + L.aggro * 0.2) { dash(fwd); return { kind: 'hold', keys: { [fwd]: true }, t: 16 }; }
       if (r < 0.2 + L.aggro * 0.6) return { kind: 'hold', keys: { [fwd]: true }, t: dur + 6 };
       if (r < 0.9) return { kind: 'jump', keys: { up: true, [fwd]: true }, t: 8 };
       return { kind: 'wait', t: dur };
@@ -63,6 +68,7 @@ MF.createAI = function (levelId, seed) {
       if (r < L.aggro + 0.14) return { kind: 'jump', keys: { up: true, [fwd]: true }, t: 8 };
       if (r < L.aggro + 0.24) { press({ hk: true }); return { kind: 'wait', t: dur + 10 }; }
       if (r < L.aggro + 0.30) { press({ down: true, hk: true }, 3); return { kind: 'wait', t: dur + 10 }; }
+      if (chance(L.aggro * 0.3)) { dash(back); return { kind: 'wait', t: 18 }; }
       return { kind: 'hold', keys: { [back]: true }, t: between(8, 20) };
     }
     // Close range

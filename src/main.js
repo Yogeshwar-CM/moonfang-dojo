@@ -185,6 +185,7 @@ function toggleMute() {
 
 const CONTROLS = [
   ['Move / jump / crouch', 'A D / W / S or arrow keys', 'Left stick'],
+  ['Dash / backstep', 'Tap A or D twice', 'Flick the stick twice'],
   ['Punch / Kick', 'J / K', 'PUNCH / KICK'],
   ['Heavy punch / Heavy kick', 'U / I', 'H.PUNCH / H.KICK'],
   ['Special 1', 'L', 'SPECIAL'],
@@ -477,7 +478,7 @@ function tick() {
     else if (e.t === 'hit') Sound.play('hit', e.heavy);
     else if (e.t === 'super') Sound.play('super');
     else if (e.t === 'shoot') Sound.play('shoot', e.beam);
-    else if (e.t === 'special' && e.key !== 'su') Sound.play('special');
+    else if (e.t === 'special') { if (e.key !== 'su') Sound.play('special'); }
     else if (e.t !== 'matchEnd' && e.t !== 'victory' && e.t !== 'timeup') Sound.play(e.t);
     else if (e.t === 'victory') Sound.play('victory');
   }
@@ -498,12 +499,11 @@ function drawPreview() {
   previewT++;
   c.save();
   c.translate(cv.width / 2, cv.height - 40);
-  drawGlow(c, 0, -170, 230, def.c.fx, 0.28);
+  drawGlow(c, 0, -170, 230, def.c.fx, 0.34);
   c.fillStyle = 'rgba(0,0,0,0.4)';
   c.beginPath(); c.ellipse(0, 4, 110 * def.bulk, 18, 0, 0, 7); c.fill();
-  c.scale(1.5 * def.scale, 1.5 * def.scale);
-  c.translate(-8, 0);
-  drawRig(c, def, poseFor({ state: 'idle', t: previewT, side: 0 }, previewT), previewT, 0, false);
+  c.scale(1.55, 1.55);
+  drawPose(c, def, Assets.atlas[def.id], FR.IDLE, animate({ state: 'idle', t: previewT, side: 0, vx: 0, facing: 1 }, previewT));
   c.restore();
 }
 
@@ -538,5 +538,18 @@ $('b-mute').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON';
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 resize();
-titleScreen();
-requestAnimationFrame(frame);
+
+function boot() {
+  show('loading', `
+    <div class="logo"><span>MOONFANG</span><em>DOJO</em></div>
+    <div class="load"><i id="load-bar"></i></div>
+    <p class="foot" id="load-note">Loading the dojo...</p>`);
+  Assets.load(window.MF_BASE || 'assets/', (k) => { const b = $('load-bar'); if (b) b.style.width = Math.round(k * 100) + '%'; })
+    .then(() => { titleScreen(); requestAnimationFrame(frame); })
+    .catch((err) => {
+      console.error(err);
+      $('load-note').innerHTML = 'Some art did not load. <button id="retry">TRY AGAIN</button>';
+      $('retry').addEventListener('click', boot);
+    });
+}
+boot();

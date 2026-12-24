@@ -16,6 +16,7 @@ Difficulty levels: Easy, Normal, Hard, Nightmare.
 | Action | Keyboard | Touch |
 |---|---|---|
 | Move / jump / crouch | A D / W / S or arrows | Left stick |
+| Dash / backstep | tap A or D twice | flick the stick twice |
 | Punch / kick | J / K | PUNCH / KICK |
 | Heavy punch / heavy kick | U / I | H.PUNCH / H.KICK |
 | Special 1 / special 2 | L / S + L | SPECIAL / down + SPECIAL |
@@ -24,12 +25,17 @@ Difficulty levels: Easy, Normal, Hard, Nightmare.
 | Throw (up close) | toward or away + U | stick sideways + H.PUNCH |
 | Pause | Esc or P | II button |
 
+## How it looks and feels
+- Painted sprites (16 poses per fighter) and painted arenas with depth scrolling.
+- Momentum walking, dashes, juggles, ground and wall bounces, counter hits.
+
 ## Development
-No dependencies. Code lives in `src/`, and `index.html` is generated from it.
+No dependencies to play or build. Code lives in `src/`, and `index.html` is generated from it.
 
 ```sh
 node build.js      # rebuild index.html
 node test/sim.js   # simulate hundreds of fights and check for bugs
+python3 tools/slice.py  # only after changing art-source/ (needs pillow, numpy, scipy)
 ```
 
-All characters, art, stages and music are original and drawn or synthesised in code.
+All characters and arenas are original. Their art was generated with an AI image model and cut into sprites by `tools/slice.py`. Music and sound effects are synthesised in code.

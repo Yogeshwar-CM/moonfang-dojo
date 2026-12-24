@@ -1,5 +1,13 @@
 /* Deterministic fight simulation. No DOM access: it runs the same in the browser and in tests. */
 MF.GRAV = 0.9;
+// Jumps rise floatier than they fall and hang briefly at the top.
+MF.jumpGravity = (vy) => (Math.abs(vy) < 2.4 ? 0.62 : vy < 0 ? 0.88 : 1.12);
+MF.HEIGHT_FRAME = 0;
+// World units per pixel of a fighter's art.
+MF.spriteScale = (def) => def.height / MF.ATLAS[def.id][0][3];
+// How far (world units) a pose reaches in front of the feet.
+MF.poseReach = (def, frame) => { const f = MF.ATLAS[def.id][frame]; return (f[2] - f[4]) * MF.spriteScale(def); };
+const REACH_FRAME = { lp: 3, hp: 5, lk: 4, hk: 4, clp: 5, clk: 7, chk: 7 };
 MF.KEYS = ['left', 'right', 'up', 'down', 'lp', 'lk', 'hp', 'hk', 'sp', 'su', 'block'];
 MF.emptyInput = () => ({ left: false, right: false, up: false, down: false, lp: false, lk: false, hp: false, hk: false, sp: false, su: false, block: false });
 
@@ -38,8 +46,15 @@ MF.specialMove = function (def, key) {
 MF.moveFor = function (f, key) {
   if (key === 'sp1' || key === 'sp2' || key === 'su') return MF.specialMove(f.def, key);
   const m = Object.assign({ key }, MF.NORMALS[key]);
-  const r = f.def.reach;
-  m.box = [m.box[0], m.box[1], m.box[2] * r, m.box[3]];
+  // Hit areas follow the artwork, so what you see is what connects.
+  const frame = REACH_FRAME[key];
+  let x2 = m.box[2] * f.def.reach;
+  if (frame !== undefined) {
+    const art = (MF.poseReach(f.def, frame) + 6) / f.def.scale;
+    const max = m.rank === 1 ? 150 : m.rank === 2 ? 172 : 188;
+    x2 = Math.max(m.box[2] * 0.85, Math.min(max, art));
+  }
+  m.box = [m.box[0], m.box[1], x2, m.box[3]];
   return m;
 };
 
@@ -48,7 +63,7 @@ MF.makeFighter = function (def, side) {
     def, side, x: side ? 210 : -210, y: 0, vx: 0, vy: 0, kb: 0, facing: side ? -1 : 1, px: side ? 210 : -210, py: 0,
     hp: def.hp, maxHp: def.hp, meter: 0, state: 'idle', t: 0, move: null, contact: false, hasHit: false, hitCount: 0, lastHitT: -99,
     stun: 0, invuln: 0, juggle: 0, combo: 0, comboDmg: 0, airUsed: false, jumpDir: 0, prev: MF.emptyInput(), buf: {}, input: MF.emptyInput(),
-    grabbing: false, threw: false, throwBack: false, flash: 0, airKd: false, blockLow: false, landRec: 4
+    grabbing: false, bounce: 0, wall: 0, walk: 0, lastTap: 0, tapAt: -99, dashDir: 0, threw: false, throwBack: false, flash: 0, airKd: false, blockLow: false, landRec: 4
   };
 };
 
@@ -92,6 +107,7 @@ MF.setState = function (f, s) {
 };
 
 const ACTIONABLE = { idle: 1, walk: 1, crouch: 1, block: 1 };
+// (dash and backdash are committed: no blocking until they end)
 MF.ACTIONABLE = ACTIONABLE;
 
 function readInput(f, inp) {
@@ -163,6 +179,25 @@ MF.startMove = function (m, f, key) {
 const PRIORITY = ['su', 'sp', 'hp', 'hk', 'lk', 'lp'];
 
 /* Turns buffered buttons into a move. minRank > 0 means "cancel": only stronger moves allowed. */
+function checkDash(m, f) {
+  for (const [key, d] of [['left', -1], ['right', 1]]) {
+    if (f.buf[key] !== 9) continue;
+    f.buf[key] = 8;
+    if (f.lastTap === d && m.frame - f.tapAt <= 14) {
+      f.lastTap = 0;
+      f.dashDir = d;
+      const fwd = d === f.facing;
+      MF.setState(f, fwd ? 'dash' : 'backdash');
+      if (!fwd) f.invuln = Math.max(f.invuln, 9);
+      m.events.push({ t: 'dash', x: f.x, dir: d });
+      return true;
+    }
+    f.lastTap = d;
+    f.tapAt = m.frame;
+  }
+  return false;
+}
+
 function tryAction(m, f, o, minRank, currentKey) {
   const inp = f.input;
   for (const btn of PRIORITY) {
@@ -200,6 +235,8 @@ function neutralReset(f, o) {
     f.combo = 0;
     f.comboDmg = 0;
     f.juggle = 0;
+    f.bounce = 0;
+    f.wall = 0;
   }
 }
 
@@ -211,6 +248,7 @@ function groundControl(m, f, o) {
   const inp = f.input;
   faceOpponent(f, o);
   if (tryAction(m, f, o, 0)) return;
+  if (checkDash(m, f)) return;
   const dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   if (inp.up) {
     MF.setState(f, 'prejump');
@@ -222,7 +260,15 @@ function groundControl(m, f, o) {
   if (inp.down) next = 'crouch';
   else if (inp.block) next = 'block';
   else if (dir !== 0) next = 'walk';
-  f.vx = next === 'walk' ? dir * f.def.walk * (dir === f.facing ? 1 : 0.8) : 0;
+  // Momentum: speed builds up and bleeds off instead of switching instantly.
+  if (next === 'walk') {
+    const want = dir * f.def.walk * (dir === f.facing ? 1 : 0.8);
+    f.vx += Math.max(-1.5, Math.min(1.5, want - f.vx));
+    f.walk += Math.abs(f.vx) * (dir === f.facing ? 1 : -1);
+  } else {
+    f.vx *= 0.55;
+    if (Math.abs(f.vx) < 0.4) f.vx = 0;
+  }
   if (f.state !== next) MF.setState(f, next);
 }
 
@@ -252,7 +298,7 @@ function updateAttack(m, f, o) {
   const inActive = t >= mv.startup && t < mv.startup + mv.active;
 
   if (mv.air) {
-    f.vy += MF.GRAV;
+    f.vy += MF.jumpGravity(f.vy);
     if (f.y + f.vy >= 0 && f.vy > 0) land(m, f, 5);
     return;
   }
@@ -292,7 +338,8 @@ function updateAttack(m, f, o) {
       f.vx = inActive ? f.facing * (f.contact ? 4 : mv.speed) : 0;
       break;
     default:
-      if (mv.step) f.vx = t < mv.startup ? f.facing * mv.step : 0;
+      if (mv.step && t < mv.startup) f.vx = f.facing * mv.step;
+      else { f.vx *= 0.7; if (Math.abs(f.vx) < 0.4) f.vx = 0; }
       if (mv.proj && t === mv.startup) spawnProjectile(m, f, mv);
   }
   if (f.state !== 'attack' || f.move !== mv) return;
@@ -333,7 +380,7 @@ function updateThrow(m, f, o) {
       o.hp = Math.max(0, o.hp - dmg);
       o.combo = 1; o.comboDmg = dmg;
       MF.setState(o, 'airhit');
-      o.vy = -10; o.vx = dir * 8; o.juggle = 9;
+      o.vy = -11; o.vx = dir * 9; o.juggle = 9; o.bounce = 1; o.wall = 1;
       o.invuln = 999;
       f.meter = Math.min(100, f.meter + 12);
       o.meter = Math.min(100, o.meter + 8);
@@ -362,6 +409,18 @@ function updateFighter(m, f, o) {
         m.events.push({ t: 'jump' });
       }
       break;
+    case 'dash': case 'backdash': {
+      const back = f.state === 'backdash';
+      const len = back ? 18 : 15;
+      f.vx = f.dashDir * f.def.walk * (back ? 2.7 : 2.5) * Math.max(0, 1 - f.t / (len + 2));
+      // A forward dash can be turned into an attack or a jump.
+      if (!back && f.t >= 6) {
+        if (tryAction(m, f, o, 0)) { f.vx = f.dashDir * f.def.walk * 0.9; break; }
+        if (f.input.up) { f.jumpDir = f.dashDir; MF.setState(f, 'prejump'); break; }
+      }
+      if (f.t >= len) { MF.setState(f, 'idle'); f.vx = 0; }
+      break;
+    }
     case 'jump': {
       if (!f.airUsed) {
         for (const btn of ['hp', 'hk', 'lk', 'lp']) {
@@ -376,7 +435,7 @@ function updateFighter(m, f, o) {
         }
       }
       if (f.state === 'jump') {
-        f.vy += MF.GRAV;
+        f.vy += MF.jumpGravity(f.vy);
         if (f.y + f.vy >= 0 && f.vy > 0) land(m, f, 4);
       }
       break;
@@ -401,16 +460,35 @@ function updateFighter(m, f, o) {
         f.blockLow = false;
       }
       break;
-    case 'airhit':
-      f.vy += MF.GRAV;
+    case 'airhit': {
+      // Each extra juggle hit makes the body fall heavier.
+      f.vy += MF.GRAV * (1 + 0.09 * Math.min(6, f.juggle));
+      f.vx *= 0.992;
+      const wall = MF.HALF - 42;
+      if (f.wall > 0 && Math.abs(f.x) >= wall && Math.sign(f.vx) === Math.sign(f.x) && Math.abs(f.vx) > 5) {
+        f.wall--;
+        f.vx = -f.vx * 0.6;
+        f.vy = Math.min(f.vy, -9);
+        m.events.push({ t: 'wall', x: f.x, y: f.y - 100 });
+      }
       if (f.y + f.vy >= 0 && f.vy > 0) {
-        f.y = 0; f.vy = 0; f.vx *= 0.4;
-        MF.setState(f, 'down');
-        m.events.push({ t: 'thud', x: f.x });
+        f.y = 0;
+        if (f.bounce > 0 && f.vy > 8) {
+          f.bounce--;
+          f.vy = -f.vy * 0.42;
+          f.vx *= 0.7;
+          f.y = -1;
+          m.events.push({ t: 'bounce', x: f.x, power: -f.vy });
+        } else {
+          f.vy = 0; f.vx *= 0.45;
+          MF.setState(f, 'down');
+          m.events.push({ t: 'thud', x: f.x });
+        }
       }
       break;
+    }
     case 'down':
-      f.vx *= 0.85;
+      f.vx *= 0.86;
       if (f.t >= 34 && f.hp > 0) MF.setState(f, 'getup');
       break;
     case 'getup':
@@ -464,9 +542,10 @@ function applyHit(m, a, d, mv, srcX, isProj, hx, hy) {
     m.events.push({ t: 'block', x: hx, y: hy });
     return;
   }
+  const counter = d.state === 'attack' && d.move && d.t < d.move.startup + d.move.active && d.y >= 0;
   d.combo++;
   const scale = Math.max(mv.super ? 0.55 : 0.35, 1 - 0.11 * (d.combo - 1));
-  const dmg = Math.max(1, Math.round(mv.dmg * a.def.power * scale));
+  const dmg = Math.max(1, Math.round(mv.dmg * a.def.power * scale * (counter ? 1.2 : 1)));
   d.hp = Math.max(0, d.hp - dmg);
   d.comboDmg += dmg;
   d.flash = 6;
@@ -474,13 +553,14 @@ function applyHit(m, a, d, mv, srcX, isProj, hx, hy) {
   a.meter = Math.min(100, a.meter + (mv.super ? 0 : 5 + dmg * 0.07));
   d.meter = Math.min(100, d.meter + 3 + dmg * 0.05);
   m.hitstop = Math.max(m.hitstop, mv.super ? 4 : heavy ? 10 : 7);
-  m.events.push({ t: 'hit', x: hx, y: hy, heavy, side: a.side, color: a.def.c.fx });
+  m.events.push({ t: 'hit', x: hx, y: hy, heavy: heavy || counter, side: a.side, color: a.def.c.fx, dir });
+  if (counter) m.events.push({ t: 'counter', x: d.x, y: d.y - 200 });
 
   const airborne = d.y < 0 || d.state === 'airhit';
   d.facing = -dir;
   if (d.hp <= 0) {
     MF.setState(d, 'airhit');
-    d.vy = -11; d.vx = dir * 7; d.kb = 0; d.invuln = 999;
+    d.vy = -13; d.vx = dir * 9; d.kb = 0; d.invuln = 999; d.bounce = 2; d.wall = 1;
     if (d.y >= 0) d.y = -1;
     m.hitstop = 18;
     return;
@@ -493,12 +573,14 @@ function applyHit(m, a, d, mv, srcX, isProj, hx, hy) {
     d.vx = multiHit ? dir * 3.5 : dir * Math.max(3, Math.abs(mv.push) * 0.65);
     d.kb = 0;
     if (d.y >= 0) d.y = -1;
+    // Hard knockdowns bounce off the floor and walls, once per combo.
+    if (!multiHit && (mv.kd || mv.launch || mv.super) && d.juggle <= 1) { d.bounce = 1; d.wall = 1; }
     // Stop endless juggles; supers are allowed to finish.
     if ((d.juggle >= 4 && !multiHit) || (mv.super && mv.lastHit)) d.invuln = 999;
   } else {
     d.blockLow = d.state === 'crouch' || (d.input.down && ACTIONABLE[d.state]) || (d.state === 'attack' && d.move && d.move.crouch);
     MF.setState(d, 'hit');
-    d.stun = mv.hitstun;
+    d.stun = mv.hitstun + (counter ? 6 : 0);
     d.vx = 0;
     d.kb = dir * mv.push * (multiHit ? 1.3 : 1);
     if (!isProj && !mv.super && Math.abs(d.x) > MF.HALF - 60 && mv.push > 0) a.kb = -dir * mv.push;

@@ -1,7 +1,7 @@
 // Headless stress test: runs many bot-vs-bot matches and random-input matches and checks invariants.
 const fs = require('fs');
 const path = require('path');
-const src = ['data.js', 'engine.js', 'ai.js'].map((f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')).join('\n');
+const src = ['data.js', 'atlas.js', 'engine.js', 'ai.js'].map((f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')).join('\n');
 const MF = new Function(src + '\nreturn MF;')();
 
 const problems = new Map();
@@ -12,10 +12,10 @@ function check(m, stuck) {
     const f = m.f[i];
     for (const k of ['x', 'y', 'vx', 'vy', 'kb', 'hp', 'meter']) if (!Number.isFinite(f[k])) bad('nan_' + k, f.def.id + ' ' + f.state);
     if (Math.abs(f.x) > MF.HALF - 39) bad('out_of_bounds', f.def.id + ' ' + f.x);
-    if (f.y > 0 || f.y < -520) bad('bad_y', f.def.id + ' ' + f.y + ' ' + f.state);
+    if (f.y > 0 || f.y < -640) bad('bad_y', f.def.id + ' ' + f.y + ' ' + f.state);
     if (f.hp < 0 || f.hp > f.maxHp) bad('bad_hp', f.hp);
     if (f.meter < 0 || f.meter > 100) bad('bad_meter', f.meter);
-    const grounded = ['idle', 'walk', 'crouch', 'block', 'land', 'prejump', 'blockstun', 'hit', 'down', 'getup', 'throw'];
+    const grounded = ['dash', 'backdash', 'idle', 'walk', 'crouch', 'block', 'land', 'prejump', 'blockstun', 'hit', 'down', 'getup', 'throw'];
     if (grounded.includes(f.state) && f.y !== 0) bad('floating_' + f.state, f.def.id + ' y=' + f.y);
     const key = f.state + ':' + (f.move ? f.move.key : '');
     if (stuck[i].key === key && m.phase === 'fight') stuck[i].n++; else stuck[i] = { key, n: 0 };
@@ -31,7 +31,7 @@ function play(a, b, l1, l2, seed, fuzz) {
   const bots = [MF.createAI(l1, seed), MF.createAI(l2, seed + 991)];
   const stuck = [{ key: '', n: 0 }, { key: '', n: 0 }];
   let held = MF.emptyInput();
-  const stats = { hits: 0, blocks: 0, specials: 0, supers: 0, throws: 0, ko: 0, time: 0 };
+  const stats = { bounces: 0, walls: 0, dashes: 0, counters: 0, hits: 0, blocks: 0, specials: 0, supers: 0, throws: 0, ko: 0, time: 0 };
   let n = 0;
   for (; n < 60 * 60 * 9 && m.phase !== 'over'; n++) {
     let i0 = bots[0].think(m, 0);
@@ -50,6 +50,10 @@ function play(a, b, l1, l2, seed, fuzz) {
       if (e.t === 'grab') stats.throws++;
       if (e.t === 'ko') stats.ko++;
       if (e.t === 'timeup') stats.time++;
+      if (e.t === 'bounce') stats.bounces++;
+      if (e.t === 'wall') stats.walls++;
+      if (e.t === 'dash') stats.dashes++;
+      if (e.t === 'counter') stats.counters++;
     }
     m.events.length = 0;
     check(m, stuck);
@@ -60,7 +64,7 @@ function play(a, b, l1, l2, seed, fuzz) {
 
 const ids = MF.FIGHTERS.map((f) => f.id);
 const levels = Object.keys(MF.AI_LEVELS);
-const total = { hits: 0, blocks: 0, specials: 0, supers: 0, throws: 0, ko: 0, time: 0, frames: 0, matches: 0 };
+const total = { bounces: 0, walls: 0, dashes: 0, counters: 0, hits: 0, blocks: 0, specials: 0, supers: 0, throws: 0, ko: 0, time: 0, frames: 0, matches: 0 };
 const add = (r) => { for (const k in r.stats) total[k] += r.stats[k]; total.frames += r.frames; total.matches++; };
 
 let seed = 1;
