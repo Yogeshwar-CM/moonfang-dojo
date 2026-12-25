@@ -1,6 +1,6 @@
 # Moonfang Dojo
 
-A 2D ninja fighting game that runs in the browser. Pick a mutant-animal fighter and take on the bots.
+A 3D ninja fighting game that runs in the browser. Pick a mutant-animal fighter and take on the bots.
 
 **Play: https://yogeshwar-cm.github.io/moonfang-dojo/**
 
@@ -25,17 +25,24 @@ Difficulty levels: Easy, Normal, Hard, Nightmare.
 | Throw (up close) | toward or away + U | stick sideways + H.PUNCH |
 | Pause | Esc or P | II button |
 
-## How it looks and feels
-- Painted sprites (16 poses per fighter) and painted arenas with depth scrolling.
-- Momentum walking, dashes, juggles, ground and wall bounces, counter hits.
+## Graphics
+Real-time 3D in WebGL 2, no plug-ins:
+- **Fighters:** sculpted models with colour, normal, roughness, metal and ambient-occlusion maps, light that bleeds through skin and ears (subsurface scattering), layered fur, rim light, wetness, springy tails, ribbons and sashes.
+- **Arenas:** scanned materials with procedural noise for dirt, moss and wet patches, planar reflections, puddles with rain rings, shallow water with caustics, soft directional shadows, volumetric fog and light shafts.
+- **Lens:** HDR light, bloom, screen-space ambient occlusion, depth of field, film grade, heat haze and shock waves.
+- **Motion:** captured-style fight motions, re-timed to the exact hit frames, blended with inertia, with body lean, hit recoil, floor contact and strikes that reach the opponent.
+
+The picture quality adapts to the device. You can also fix it to high, medium or low in the menu.
 
 ## Development
-No dependencies to play or build. Code lives in `src/`, and `index.html` is generated from it.
-
 ```sh
+npm install        # three.js and esbuild
 node build.js      # rebuild index.html
-node test/sim.js   # simulate hundreds of fights and check for bugs
-python3 tools/slice.py  # only after changing art-source/ (needs pillow, numpy, scipy)
+node test/sim.js   # simulate hundreds of fights and check the rules for bugs
 ```
+- `src/`: fight rules, bots, menus, sound. `src3d/`: renderer, fighters, animation, effects, arenas.
+- `tools/`: the offline steps that turn a sculpt into a game fighter (bake, rig, paint) and pack motions.
+- `index.html` is generated.
 
-All characters and arenas are original. Their art was generated with an AI image model and cut into sprites by `tools/slice.py`. Music and sound effects are synthesised in code.
+## Credits
+Characters and arenas are original designs. See [CREDITS.md](CREDITS.md) for the tools and free materials used.

@@ -1,0 +1,1 @@
+{"name":"moonfang-dojo","version":"3.0.0","private":true,"description":"Browser 3D fighting game","scripts":{"build":"node build.js","test":"node test/sim.js"},"dependencies":{"three":"0.188.0"},"devDependencies":{"esbuild":"0.28.2"}}

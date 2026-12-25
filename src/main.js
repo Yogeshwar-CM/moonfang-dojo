@@ -1,18 +1,25 @@
 /* Screens, input, game modes and the main loop. */
 const $ = (id) => document.getElementById(id);
-const canvas = $('game'), ctx = canvas.getContext('2d'), ui = $('ui'), box = $('box'), touchLayer = $('touch');
+const canvas = $('game'), glCanvas = $('gl'), ctx = canvas.getContext('2d'), ui = $('ui'), box = $('box'), touchLayer = $('touch');
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem('moonfang.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('moonfang.' + k, JSON.stringify(v)); } catch (e) { /* storage may be blocked */ } }
 };
 
-const prefs = { difficulty: store.get('difficulty', 'normal'), rounds: store.get('rounds', 2), stage: store.get('stage', 'random'), muted: store.get('muted', false) };
+const prefs = { difficulty: store.get('difficulty', 'normal'), rounds: store.get('rounds', 2), stage: store.get('stage', 'random'), muted: store.get('muted', false), gfx: store.get('gfx', 'auto') };
 let unlocked = store.get('bossUnlocked', false);
 Sound.setMuted(prefs.muted);
 
 let touchMode = ('ontouchstart' in window) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-let qualityCap = 1920, scale = 1, res = 1;
+let scale = 1;
+/* ---------- graphics level ---------- */
+// Each step: shader quality and how many pixels wide the 3D picture may be. Auto mode moves along this list.
+const GFX = [['high', 1920], ['high', 1600], ['high', 1280], ['medium', 1280], ['medium', 1024], ['low', 960], ['low', 768]];
+const GFX_FIXED = { high: 0, medium: 3, low: 5 };
+const smallDevice = touchMode || (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency || 8) <= 4;
+let gfxLevel = GFX_FIXED[prefs.gfx] != null ? GFX_FIXED[prefs.gfx] : Math.max(0, Math.min(GFX.length - 1, store.get('gfxAuto', smallDevice ? 4 : 1)));
+const showView = { v: null, stage: 'rooftop' };
 let screen = 'title', backFn = null;
 let fight = null;   // the match being shown (real fight or background demo)
 let run = null;     // mode progress
@@ -27,12 +34,13 @@ function resize() {
   box.style.height = 720 * scale + 'px';
   ui.style.transform = 'scale(' + scale + ')';
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const cw = Math.round(Math.max(640, Math.min(qualityCap, 1280 * scale * dpr)));
+  const cw = Math.round(Math.max(640, Math.min(1920, 1280 * scale * dpr)));
   if (canvas.width !== cw) {
     canvas.width = cw;
     canvas.height = Math.round(cw * 9 / 16);
   }
-  res = Math.max(0.75, Math.min(1.5, cw / 1280));
+  const gw = 16 * Math.round(Math.max(640, Math.min(GFX[gfxLevel][1], 1280 * scale * dpr)) / 16);
+  R3.setSize(gw, Math.round(gw * 9 / 16));
   const portrait = touchMode && h > w * 1.05;
   $('rotate').style.display = portrait ? 'flex' : 'none';
   if (portrait && screen === 'fight') pause();
@@ -153,9 +161,17 @@ function focusFirst(id) {
   if (el) el.focus({ preventScroll: true });
 }
 
+// Back from the fighter view (or from a finished fight) to the background demo fight.
+function leaveSelect() {
+  clearTimeout(previewWait);
+  if (showView.v) showView.v.hide();
+  if (fight && fight.demo) { const f = fight; withView(() => (fight === f ? f.view.bind() : null)); return; }
+  startDemo().catch((e) => { console.error(e); });
+}
+
 function titleScreen() {
   run = null;
-  if (!fight || !fight.demo) startDemo();
+  leaveSelect();
   Sound.setMode('menu');
   show('title', `
     <div class="logo"><span>MOONFANG</span><em>DOJO</em></div>
@@ -164,16 +180,26 @@ function titleScreen() {
       <button id="m-vs" class="big">1 VS 1<small>Pick your fighter and your opponent</small></button>
       <button id="m-cup" class="big">TOURNAMENT<small>Six fights, rising difficulty, one boss</small></button>
       <button id="m-surv" class="big">SURVIVAL<small>Endless bots. Health carries over</small></button>
-      <button id="m-help">HOW TO PLAY</button>
-      <button id="m-mute">${Sound.muted ? 'SOUND: OFF' : 'SOUND: ON'}</button>
+      <div class="trio"><button id="m-help">HOW TO PLAY</button><button id="m-gfx">${gfxLabel()}</button><button id="m-mute">${Sound.muted ? 'SOUND: OFF' : 'SOUND: ON'}</button></div>
     </div>
     <p class="foot">Keyboard or touch. Click once to enable sound.</p>`);
   on('m-vs', () => selectScreen('vs', 'p1'));
   on('m-cup', () => selectScreen('cup', 'p1'));
   on('m-surv', () => selectScreen('surv', 'p1'));
   on('m-help', () => helpScreen(titleScreen));
+  on('m-gfx', () => { cycleGfx(); $('m-gfx').textContent = gfxLabel(); });
   on('m-mute', () => { toggleMute(); $('m-mute').textContent = Sound.muted ? 'SOUND: OFF' : 'SOUND: ON'; });
   focusFirst('m-vs');
+}
+
+const gfxLabel = () => 'GRAPHICS: ' + prefs.gfx.toUpperCase();
+function applyGfx() { R3.setQuality(GFX[gfxLevel][0]); resize(); }
+function cycleGfx() {
+  const l = ['auto', 'high', 'medium', 'low'];
+  prefs.gfx = l[(l.indexOf(prefs.gfx) + 1) % l.length];
+  store.set('gfx', prefs.gfx);
+  gfxLevel = GFX_FIXED[prefs.gfx] != null ? GFX_FIXED[prefs.gfx] : store.get('gfxAuto', smallDevice ? 4 : 1);
+  applyGfx();
 }
 
 function toggleMute() {
@@ -215,9 +241,10 @@ function selectScreen(mode, slot) {
   const opp = slot === 'p2';
   const back = opp ? () => selectScreen(mode, 'p1') : titleScreen;
   const roster = MF.FIGHTERS;
+  openToken++; // a demo still loading must not take over the screen
   show('select', `
     <h2>${opp ? 'CHOOSE YOUR OPPONENT' : 'CHOOSE YOUR FIGHTER'}</h2>
-    <canvas id="preview" width="420" height="500"></canvas>
+    <div id="pv-load">Loading...</div>
     <div class="grid">
       ${roster.map((f) => {
         const locked = f.boss && !opp && !unlocked;
@@ -241,7 +268,7 @@ function selectScreen(mode, slot) {
   const preview = (id) => {
     current = id;
     const f = MF.byId(id), locked = isLocked(id);
-    previewId = locked ? null : id;
+    previewFighter(locked ? null : id);
     ui.querySelectorAll('.card').forEach((c) => c.classList.toggle('sel', c.id === 'c-' + id));
     $('s-ok').disabled = locked;
     $('s-ok').textContent = locked ? 'LOCKED' : 'CHOOSE ' + f.name;
@@ -273,6 +300,20 @@ function selectScreen(mode, slot) {
   on('s-ok', () => choose(current));
   preview(current);
   $('c-' + current).focus({ preventScroll: true });
+}
+
+let previewWait = 0;
+function previewFighter(id) {
+  previewId = id;
+  clearTimeout(previewWait);
+  const note = $('pv-load');
+  if (!showView.v) showView.v = new R3.ShowView();
+  const v = showView.v;
+  if (!id) { v.hide(); if (note) note.textContent = '???'; return; }
+  if (v.id === id) { if (note) note.textContent = ''; return; }
+  if (note) note.textContent = v.id ? '' : 'Loading...';
+  // moving quickly over the cards should not load everyone
+  previewWait = setTimeout(() => withView(() => (previewId === id ? v.show(MF.byId(id), showView.stage) : null)).then(() => { const n = $('pv-load'); if (n && v.id === id) n.textContent = ''; }).catch(() => { const n = $('pv-load'); if (n) n.textContent = 'Could not load this fighter. Check your connection.'; }), 90);
 }
 
 function setupScreen(mode) {
@@ -325,7 +366,7 @@ function startMode(mode) {
 function cupLevel(i) { return levelAt(run.base, i < 2 ? -1 : i < run.list.length - 1 ? 0 : 1); }
 
 function ladderScreen() {
-  if (!fight || !fight.demo) startDemo();
+  leaveSelect();
   Sound.setMode('menu');
   const n = run.list.length;
   show('ladder', `
@@ -345,6 +386,7 @@ function ladderScreen() {
 
 function startFight() {
   let p2, level, stage, rounds = 2, label, p1Hp = null;
+  const again = startFight.again; startFight.again = null;
   if (run.mode === 'vs') {
     p2 = pick.p2; level = prefs.difficulty; stage = run.stage; rounds = prefs.rounds;
     label = level.toUpperCase();
@@ -360,24 +402,82 @@ function startFight() {
     stage = randomStage(); rounds = 1; p1Hp = run.hp;
     label = 'WAVE ' + run.wave + ' · ' + level.toUpperCase();
   }
+  if (again) { p2 = again.p2; stage = again.stage; if (run.mode === 'surv') run.last = p2; }
   const match = MF.createMatch({ p1: MF.byId(pick.p1), p2: MF.byId(p2), rounds, time: 60, p1Hp });
   if (run.mode === 'surv') match.f[0].meter = run.meter;
   clearInput();
   if (document.activeElement) document.activeElement.blur();
-  fight = {
-    demo: false, match, ai: MF.createAI(level), over: false, overT: 0,
-    renderer: createRenderer(match, stage, res, { label, touch: touchMode, survival: run.mode === 'surv' ? run.wave : 0 })
-  };
-  Sound.setMode('fight');
-  show('fight', !store.get('seenHint', false) ? `<div class="hint">${touchMode ? 'Stick to move. Tap the buttons to attack. Hold BLOCK to guard.' : 'Move A/D · Jump W · Crouch S · Punch J · Kick K · Heavy U/I · Special L · Super O · Block Space'}</div>` : '');
-  store.set('seenHint', true);
-  resize();
+  const next = { demo: false, match, ai: MF.createAI(level), over: false, overT: 0 };
+  const opts = { label, touch: touchMode, survival: run.mode === 'surv' ? run.wave : 0 };
+  versusScreen(match, stage);
+  openFight(next, stage, opts, (k) => { const el = $('load-bar'); if (el) el.style.width = Math.round(k * 100) + '%'; }).then((ok) => {
+    if (!ok) return;
+    Sound.setMode('fight');
+    show('fight', !store.get('seenHint', false) ? `<div class="hint">${touchMode ? 'Stick to move. Tap the buttons to attack. Hold BLOCK to guard.' : 'Move A/D · Jump W · Crouch S · Punch J · Kick K · Heavy U/I · Special L · Super O · Block Space'}</div>` : '');
+    store.set('seenHint', true);
+    clearInput();
+    resize();
+    if (document.hidden) pause();
+  }).catch((err) => { console.error(err); loadFailed(startSame); });
+  const startSame = () => { startFight.again = { p2, stage }; startFight(); };
 }
 
+/* Load the fighters and the arena, then switch the 3D view over. Only the newest request wins. */
+let openToken = 0, viewLock = Promise.resolve();
+// The 3D scene changes hands one job at a time.
+function withView(job) { const p = viewLock.then(job); viewLock = p.catch(() => {}); return p; }
+async function openFight(next, stage, opts, onStep) {
+  // running smoothly for a while: try the next better picture, between fights only
+  if (!next.demo && prefs.gfx === 'auto' && good > 14 && raises < 2 && gfxLevel > (smallDevice ? 3 : 1)) { raises++; good = 0; gfxLevel--; store.set('gfxAuto', gfxLevel); applyGfx(); }
+  const token = ++openToken, t0 = performance.now();
+  const ids = [...new Set(next.match.f.map((f) => f.def.id))];
+  await R3.prepare(ids, stage, onStep);
+  if (token !== openToken) return false;
+  const view = await withView(async () => {
+    if (token !== openToken) return null;
+    if (showView.v) showView.v.hide();
+    const v = new R3.FightView(next.match, stage, opts);
+    fight = null;
+    await v.bind();
+    await v.compile();
+    return v;
+  });
+  if (!view) return false;
+  if (!next.demo) await new Promise((r) => setTimeout(r, Math.max(0, 900 - (performance.now() - t0))));
+  if (token !== openToken) return false;
+  next.view = view;
+  next.hud = createHud(next.match, opts, (x, y) => view.project(x, y));
+  next.renderer = { update() { view.tick(); next.hud.update(); } };
+  showView.stage = stage;
+  last = 0; acc = 0; grace = 40;
+  fight = next;
+  return true;
+}
+function loadFailed(retry) {
+  show('loading', '<h2>CONNECTION TROUBLE</h2><p class="foot">Some of the arena did not load.</p><div class="row"><button id="lf-menu">MAIN MENU</button><button id="lf-retry" class="primary">TRY AGAIN</button></div>', titleScreen);
+  on('lf-retry', retry); on('lf-menu', titleScreen); focusFirst('lf-retry');
+}
+function versusScreen(match, stage) {
+  const [a, b] = match.f.map((f) => f.def);
+  show('loading', `
+    <div class="versus"><div class="side"><span id="v-0"></span><b>${a.name}</b><small>${a.species}</small></div><em>VS</em><div class="side"><span id="v-1"></span><b>${b.name}</b><small>${b.species}</small></div></div>
+    <div class="load"><i id="load-bar"></i></div><p class="foot">${MF.STAGES.find((s) => s.id === stage).name}</p>`);
+  $('v-0').appendChild(makePortrait(a, 256, false));
+  $('v-1').appendChild(makePortrait(b, 256, a.id === b.id));
+}
+
+let demoBusy = false;
 function startDemo() {
+  if (demoBusy) return;
+  demoBusy = true;
   const ids = shuffle(MF.FIGHTERS.map((f) => f.id));
-  const match = MF.createMatch({ p1: MF.byId(ids[0]), p2: MF.byId(ids[1]), rounds: 2, time: 60 });
-  fight = { demo: true, match, ai0: MF.createAI('hard'), ai: MF.createAI('hard'), over: false, overT: 0, renderer: createRenderer(match, randomStage(), res, { cpuOnly: true }) };
+  // reuse whoever is already loaded, so the menu costs little data
+  const have = fight ? fight.match.f.map((f) => f.def.id) : ids;
+  const pair = fight && have[0] !== have[1] ? [have[1], have[0]] : ids;
+  const match = MF.createMatch({ p1: MF.byId(pair[0]), p2: MF.byId(pair[1]), rounds: 2, time: 60 });
+  const stage = fight && fight.view ? fight.view.stageId : store.get('demoStage', 'rooftop');
+  return openFight({ demo: true, match, ai0: MF.createAI('hard'), ai: MF.createAI('hard'), over: false, overT: 0 }, stage, { cpuOnly: true }, startDemo.onStep)
+    .finally(() => { demoBusy = false; });
 }
 
 function pause() {
@@ -457,7 +557,7 @@ function resultScreen() {
 
 /* ---------- loop ---------- */
 const STEP = 1000 / 60;
-let last = 0, acc = 0, slow = 0, frames = 0, spent = 0, previewT = 0;
+let last = 0, acc = 0;
 
 function tick() {
   if (!fight) return;
@@ -467,7 +567,7 @@ function tick() {
     MF.stepMatch(m, fight.ai0.think(m, 0), fight.ai.think(m, 1));
     fight.renderer.update();
     m.events.length = 0;
-    if (m.phase === 'over' && ++fight.overT > 60) startDemo();
+    if (m.phase === 'over' && ++fight.overT > 60 && (screen === 'title' || screen === 'ladder' || screen === 'help')) startDemo().catch(() => {});
     return;
   }
   MF.stepMatch(m, screen === 'fight' ? playerInput() : MF.emptyInput(), fight.ai.think(m, 1));
@@ -489,26 +589,9 @@ function tick() {
   }
 }
 
-function drawPreview() {
-  const cv = $('preview');
-  if (!cv) return;
-  const c = cv.getContext('2d');
-  c.clearRect(0, 0, cv.width, cv.height);
-  if (!previewId) return;
-  const def = MF.byId(previewId);
-  previewT++;
-  c.save();
-  c.translate(cv.width / 2, cv.height - 40);
-  drawGlow(c, 0, -170, 230, def.c.fx, 0.34);
-  c.fillStyle = 'rgba(0,0,0,0.4)';
-  c.beginPath(); c.ellipse(0, 4, 110 * def.bulk, 18, 0, 0, 7); c.fill();
-  c.scale(1.55, 1.55);
-  drawPose(c, def, Assets.atlas[def.id], FR.IDLE, animate({ state: 'idle', t: previewT, side: 0, vx: 0, facing: 1 }, previewT));
-  c.restore();
-}
-
 function frame(now) {
   requestAnimationFrame(frame);
+  if (boot.stopped) return;
   let dt = last ? Math.min(100, now - last) : STEP;
   last = now;
   if (Math.abs(dt - STEP) < 1) dt = STEP;
@@ -517,39 +600,72 @@ function frame(now) {
   while (acc >= STEP && n < 5) { tick(); acc -= STEP; n++; }
   if (acc >= STEP) acc = 0;
   const frozen = screen === 'pause' || (screen === 'help' && fight && !fight.demo);
-  const t0 = performance.now();
-  if (fight) {
-    ctx.setTransform(canvas.width / 1280, 0, 0, canvas.width / 1280, 0, 0);
-    fight.renderer.draw(ctx, frozen ? 1 : acc / STEP, fight.demo);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const inSelect = screen === 'select' || screen === 'setup';
+  if (inSelect && showView.v && showView.v.id) showView.v.draw(dt / 1000);
+  else if (fight && !(inSelect && !fight.demo)) {
+    // a paused fight keeps its picture; no need to draw it again and heat the device
+    if (!frozen || redraw) { fight.view.draw(frozen ? 1 : acc / STEP, frozen ? 0.0001 : dt / 1000); redraw = false; }
+    if (!fight.demo) { ctx.setTransform(canvas.width / 1280, 0, 0, canvas.width / 1280, 0, 0); fight.hud.draw(ctx); }
   }
-  if (screen === 'select') drawPreview();
-  // If a device cannot keep up, render at a lower resolution.
-  spent += performance.now() - t0;
-  if (dt > 24) slow++;
-  if (++frames >= 120) {
-    if ((slow > 45 || spent / frames > 12) && qualityCap > 960) { qualityCap = qualityCap > 1280 ? 1280 : 960; resize(); }
-    frames = 0; slow = 0; spent = 0;
-  }
+  adapt(dt, frozen);
+}
+// If a device cannot keep up, lower the graphics level; if it has lots of room, raise it again (auto mode only).
+let grace = 60, raises = 0, good = 0, redraw = false;
+const times = [];
+function adapt(dt, frozen) {
+  if (prefs.gfx !== 'auto' || frozen || document.hidden || screen === 'loading') { times.length = 0; return; }
+  if (grace > 0) { grace--; return; }
+  times.push(dt);
+  if (times.length < 90) return;
+  const s = times.slice().sort((a, b) => a - b), med = s[45], p80 = s[72];
+  times.length = 0;
+  if (med > 19.5 || p80 > 26) {
+    good = 0;
+    if (gfxLevel < GFX.length - 1) { gfxLevel = Math.min(GFX.length - 1, gfxLevel + (med > 34 ? 2 : 1)); store.set('gfxAuto', gfxLevel); applyGfx(); grace = 45; }
+  } else good++;
 }
 
 $('b-pause').addEventListener('click', () => pause());
 $('b-mute').addEventListener('click', () => { toggleMute(); $('b-mute').blur(); });
 $('b-mute').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON';
-window.addEventListener('resize', resize);
+window.addEventListener('resize', () => { resize(); redraw = true; });
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
-resize();
 
 function boot() {
   show('loading', `
     <div class="logo"><span>MOONFANG</span><em>DOJO</em></div>
     <div class="load"><i id="load-bar"></i></div>
-    <p class="foot" id="load-note">Loading the dojo...</p>`);
-  Assets.load(window.MF_BASE || 'assets/', (k) => { const b = $('load-bar'); if (b) b.style.width = Math.round(k * 100) + '%'; })
-    .then(() => { titleScreen(); requestAnimationFrame(frame); })
+    <p class="foot" id="load-note">Lighting the lanterns...</p>`);
+  const base = window.MF_BASE || 'assets/', bar = (k) => { const b = $('load-bar'); if (b) b.style.width = Math.round(k * 100) + '%'; };
+  if (!R3.supported()) {
+    show('loading', '<h2>THIS GAME NEEDS 3D GRAPHICS</h2><p class="foot">Your browser has WebGL 2 switched off or does not support it. Try the latest Chrome, Edge, Firefox or Safari, and turn on hardware acceleration in its settings.</p>');
+    return;
+  }
+  try {
+    if (!boot.ready) { R3.init(glCanvas, { base, quality: GFX[gfxLevel][0], texSize: smallDevice ? 1024 : 2048, w: 1280, h: 720 }); boot.ready = true; }
+  } catch (err) { console.error(err); $('load-note').textContent = 'The 3D view could not start. Close other tabs and reload the page.'; return; }
+  resize();
+  startDemo.onStep = (k) => bar(0.08 + 0.87 * k);
+  Portraits.load(base).then(() => { bar(0.08); return startDemo(); })
+    .then(() => { startDemo.onStep = null; titleScreen(); if (!boot.loop) { boot.loop = true; requestAnimationFrame(frame); } })
     .catch((err) => {
       console.error(err);
-      $('load-note').innerHTML = 'Some art did not load. <button id="retry">TRY AGAIN</button>';
+      $('load-note').innerHTML = 'Some of the art did not load. <button id="retry">TRY AGAIN</button>';
       $('retry').addEventListener('click', boot);
     });
 }
+// The device took the graphics chip away: restart one step lighter, but never in an endless loop.
+glCanvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  if (screen === 'fight') pause();
+  const now = Date.now(), before = store.get('glLost', 0);
+  store.set('glLost', now);
+  boot.stopped = true;
+  if (prefs.gfx === 'auto') store.set('gfxAuto', Math.min(GFX.length - 1, gfxLevel + 2));
+  if (now - before > 60000) { setTimeout(() => location.reload(), 600); return; }
+  show('loading', '<h2>GRAPHICS STOPPED</h2><p class="foot">Your device ran out of graphics memory. Close other tabs or apps, then start again.</p><div class="row"><button id="gl-go" class="primary">START AGAIN</button></div>');
+  on('gl-go', () => location.reload());
+});
 boot();

@@ -7,11 +7,15 @@
 html, body { width:100%; height:100%; overflow:hidden; background:#07050f; color:#f4f2ff; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; user-select:none; -webkit-user-select:none; touch-action:none; overscroll-behavior:none; }
 #wrap { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
 #box { position:relative; flex:none; overflow:hidden; }
-#game { position:absolute; inset:0; width:100%; height:100%; display:block; }
+#gl, #game { position:absolute; inset:0; width:100%; height:100%; display:block; }
+#gl { background:#07050f; }
+#game { pointer-events:none; }
 #ui { position:absolute; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
 #ui.screen-fight { pointer-events:none; }
 #ui.screen-title, #ui.screen-ladder { background:linear-gradient(rgba(7,5,18,.45),rgba(7,5,18,.82)); }
-#ui.screen-select, #ui.screen-setup, #ui.screen-help { background:rgba(9,7,22,.9); }
+#ui.screen-help { background:rgba(9,7,22,.88); }
+#ui.screen-select { background:linear-gradient(90deg, rgba(9,7,22,.12) 0, rgba(9,7,22,.2) 24%, rgba(9,7,22,.9) 37%, rgba(9,7,22,.93) 100%); }
+#ui.screen-setup { background:rgba(9,7,22,.72); }
 #ui.screen-pause, #ui.screen-result { background:rgba(7,5,18,.66); }
 h2, h4, .logo, button, .rung b { font-family:Impact,"Arial Narrow Bold","Helvetica Neue","Arial Black",sans-serif; font-style:italic; letter-spacing:1px; }
 h2 { font-size:52px; line-height:1.1; margin-bottom:18px; text-shadow:0 4px 0 var(--ink); }
@@ -36,7 +40,14 @@ button small { display:block; font-family:system-ui,-apple-system,sans-serif; fo
 .load { width:420px; height:14px; margin:30px 0 6px; border:2px solid var(--line); border-radius:8px; overflow:hidden; background:#17112f; }
 .load i { display:block; height:100%; width:0; background:linear-gradient(90deg,#ff5b4d,#ffd23f); transition:width .2s; }
 #ui.screen-loading { background:radial-gradient(circle at 50% 35%, #271a55, #07050f 70%); }
-#preview { position:absolute; left:10px; top:82px; width:420px; height:500px; pointer-events:none; }
+#pv-load { position:absolute; left:20px; top:330px; width:400px; font-size:22px; color:#d9d6f7; pointer-events:none; }
+.trio { display:flex; gap:10px; }
+.trio button { flex:1; font-size:17px; padding:10px 4px; white-space:nowrap; }
+.versus { display:flex; align-items:center; gap:60px; margin-bottom:26px; }
+.versus em { font-family:Impact,"Arial Black",sans-serif; font-size:110px; color:var(--red); text-shadow:0 6px 0 var(--ink); }
+.versus .side span { display:block; width:256px; height:256px; border:3px solid var(--line); border-radius:14px; overflow:hidden; box-shadow:0 10px 50px rgba(0,0,0,.6); }
+.versus .side b { display:block; font-family:Impact,"Arial Black",sans-serif; font-style:italic; font-size:44px; margin-top:8px; }
+.versus .side small { color:#c9c5ee; font-size:17px; }
 .screen-select h2 { position:absolute; top:18px; left:0; right:0; font-size:46px; }
 .grid { position:absolute; left:440px; top:92px; width:800px; display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
 .card { padding:8px 6px 6px; font-size:22px; }
@@ -44,7 +55,7 @@ button small { display:block; font-family:system-ui,-apple-system,sans-serif; fo
 .card .ph canvas { width:100%; height:100%; display:block; }
 .card .q { font-size:84px; line-height:128px; background:#241a4a; }
 .card.sel { border-color:var(--gold); box-shadow:0 0 0 3px var(--gold), 0 0 26px rgba(255,210,63,.55); }
-.info { position:absolute; left:450px; top:452px; width:790px; text-align:left; }
+.info { position:absolute; left:450px; top:470px; width:790px; text-align:left; }
 .info h3 { font-family:Impact,"Arial Black",sans-serif; font-style:italic; font-size:34px; }
 .info h3 small { font-family:system-ui,sans-serif; font-size:16px; font-style:normal; color:#c9c5ee; margin-left:8px; }
 .info p { font-size:17px; margin-top:4px; color:#e4e2fb; }
@@ -88,6 +99,7 @@ th { color:var(--gold); }
 </style>
 <div id="wrap">
   <div id="box">
+    <canvas id="gl"></canvas>
     <canvas id="game"></canvas>
     <div id="ui"></div>
     <div id="bar"><button id="b-pause" tabindex="-1">II PAUSE</button><button id="b-mute" tabindex="-1">SOUND ON</button></div>
@@ -102,6 +114,7 @@ th { color:var(--gold); }
   </div>
 </div>
 <div id="rotate"><b>&#8635;</b>Turn your phone sideways to fight.</div>
+<script>/*__R3__*/</script>
 <script>
 (function () {
 'use strict';
