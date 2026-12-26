@@ -34,6 +34,8 @@ Real-time 3D in WebGL 2, no plug-ins:
 
 The picture quality adapts to the device. You can also fix it to high, medium or low in the menu.
 
+The live page counts visits and fights started anonymously with GoatCounter, with no cookies.
+
 ## Development
 ```sh
 npm install        # three.js and esbuild

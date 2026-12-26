@@ -386,6 +386,7 @@ function ladderScreen() {
 
 function startFight() {
   let p2, level, stage, rounds = 2, label, p1Hp = null;
+  if (window.stat) window.stat('moonfang: fight started, ' + ({ vs: 'versus', cup: 'tournament' }[run.mode] || 'survival'));
   const again = startFight.again; startFight.again = null;
   if (run.mode === 'vs') {
     p2 = pick.p2; level = prefs.difficulty; stage = run.stage; rounds = prefs.rounds;
